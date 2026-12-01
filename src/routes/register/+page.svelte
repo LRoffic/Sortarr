@@ -19,6 +19,7 @@
   let registered = $state(false);
   let totpSecret = $state('');
   let otpauthUri = $state('');
+  let qrDataUrl = $state('');
   let totpCode = $state('');
   let backupCodes = $state([]);
 
@@ -57,6 +58,7 @@
         if (d2.ok) {
           totpSecret = d2.secret;
           otpauthUri = d2.otpauthUri;
+          qrDataUrl = d2.qrDataUrl || '';
           registered = true;
         } else {
           window.location.href = '/';
@@ -253,11 +255,13 @@
 
       <div class="flex flex-col items-center gap-3 p-4 rounded-xl mb-4"
            style="background: var(--bg-card); border: 1px solid var(--border);">
-        <img
-          src="https://api.qrserver.com/v1/create-qr-code/?size=170x170&data={encodeURIComponent(otpauthUri)}"
-          alt="QR Code 2FA"
-          class="w-40 h-40 rounded-lg bg-white p-2"
-        />
+        {#if qrDataUrl}
+          <img
+            src={qrDataUrl}
+            alt="QR Code 2FA"
+            class="w-40 h-40 rounded-lg bg-white p-2"
+          />
+        {/if}
         <div class="text-center w-full">
           <div class="text-[11px] mb-1" style="color: var(--text-muted);">Clé manuelle (Base32) :</div>
           <code class="block text-xs px-2 py-1.5 rounded select-all break-all font-mono"

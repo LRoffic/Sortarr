@@ -23,11 +23,20 @@ const PUBLIC_AUTH_ROUTES = new Set([
   '/api/auth/verify-2fa'
 ]);
 
-function applySecurityHeaders(response) {
+function applySecurityHeaders(response, pathname = '') {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  response.headers.set('X-Permitted-Cross-Domain-Policies', 'none');
+  response.headers.set(
+    'Content-Security-Policy',
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'"
+  );
+  if (pathname.startsWith('/api/') && !response.headers.has('Cache-Control')) {
+    response.headers.set('Cache-Control', 'no-store');
+  }
   return response;
 }
 
@@ -48,19 +57,22 @@ export async function handle({ event, resolve }) {
 
   if (isPublicRoute) {
     const response = await resolve(event);
-    return applySecurityHeaders(response);
+    return applySecurityHeaders(response, pathname);
   }
 
   // 1) Aucun utilisateur enregistré -> rediriger vers /register
   if (!registered) {
     if (pathname.startsWith('/api/')) {
-      return applySecurityHeaders(json({ ok: false, error: 'Configuration initiale requise (/register)' }, { status: 401 }));
+      return applySecurityHeaders(
+        json({ ok: false, error: 'Configuration initiale requise (/register)' }, { status: 401 }),
+        pathname
+      );
     }
     if (pathname !== '/register') {
       throw redirect(302, '/register');
     }
     const response = await resolve(event);
-    return applySecurityHeaders(response);
+    return applySecurityHeaders(response, pathname);
   }
 
   // 2) Un utilisateur existe déjà -> interdire l'accès à /register
@@ -71,13 +83,13 @@ export async function handle({ event, resolve }) {
   // 3) Utilisateur non connecté -> rediriger vers /login
   if (!user) {
     if (pathname.startsWith('/api/')) {
-      return applySecurityHeaders(json({ ok: false, error: 'Authentification requise' }, { status: 401 }));
+      return applySecurityHeaders(json({ ok: false, error: 'Authentification requise' }, { status: 401 }), pathname);
     }
     if (pathname !== '/login') {
       throw redirect(302, '/login');
     }
     const response = await resolve(event);
-    return applySecurityHeaders(response);
+    return applySecurityHeaders(response, pathname);
   }
 
   // 4) Utilisateur déjà connecté qui visite /login -> rediriger vers /
@@ -86,5 +98,5 @@ export async function handle({ event, resolve }) {
   }
 
   const response = await resolve(event);
-  return applySecurityHeaders(response);
+  return applySecurityHeaders(response, pathname);
 }

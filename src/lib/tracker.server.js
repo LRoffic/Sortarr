@@ -112,13 +112,15 @@ function buildStats({
   };
 }
 
+const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /** Lit une valeur par chemin pointé : "transfer.uploaded.total" */
 function getPath(obj, path) {
   if (!path) return undefined;
   return String(path)
     .split('.')
-    .filter(Boolean)
-    .reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
+    .filter((k) => k && !FORBIDDEN_PATH_KEYS.has(k))
+    .reduce((o, k) => (o !== null && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined), obj);
 }
 
 /**
@@ -128,7 +130,17 @@ function getPath(obj, path) {
 function fetchWithTlsFallback(urlStr, { headers = {}, timeoutMs = 15000, maxRedirects = 5, redirect = 'follow' } = {}) {
   const startMs = Date.now();
   return new Promise((resolve, reject) => {
-    const parsed = new URL(urlStr);
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      reject(new Error('URL invalide'));
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      reject(new Error('Protocole non autorisé : seuls http:// et https:// sont acceptés'));
+      return;
+    }
     const lib = parsed.protocol === 'https:' ? https : http;
     const req = lib.request(
       parsed,
@@ -321,6 +333,9 @@ async function fetchHtml(url, options = {}) {
 
 /** Parse une exposition Prometheus (/metrics) pour extraire upload/download en octets */
 async function fetchPrometheusMetrics(metricsUrl, prefix) {
+  if (!/^https?:\/\//i.test(String(metricsUrl || ''))) {
+    throw new Error('Protocole non autorisé : seuls http:// et https:// sont acceptés');
+  }
   const url = metricsUrl.includes('/metrics') ? metricsUrl : `${metricsUrl.replace(/\/+$/, '')}/metrics`;
   const res = await tracedFetch(url, {
     headers: { 'User-Agent': DEFAULT_UA },

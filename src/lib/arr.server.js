@@ -1,6 +1,7 @@
 import { getConfig, saveConfig } from './config.server.js';
 import { fetchIndexers, updateIndexerPriority } from './prowlarr.server.js';
 import { getEnrichedIndexers } from './indexers.server.js';
+import { isValidHttpUrl } from './validation.js';
 
 /**
  * Normalise une chaîne pour comparaison souple de noms d'indexeurs
@@ -35,6 +36,9 @@ export async function testArrConnection(url, apiKey, type = 'radarr') {
   const cleanUrl = String(url || '').trim().replace(/\/+$/, '');
   const cleanKey = String(apiKey || '').trim();
   if (!cleanUrl) return { ok: false, error: "L'URL est requise" };
+  if (!isValidHttpUrl(cleanUrl)) {
+    return { ok: false, error: "L'URL doit commencer par http:// ou https://" };
+  }
   if (!cleanKey) return { ok: false, error: "La clé d'API est requise" };
 
   const endpoint = `${cleanUrl}/api/v3/system/status`;
@@ -202,30 +206,51 @@ export function shouldTagIndexer(idx, config) {
 export async function syncAllTags(customEnriched = null, overrideConfig = null) {
   let config = getConfig();
   if (overrideConfig && typeof overrideConfig === 'object') {
+    const cleanRadarrUrl =
+      overrideConfig.radarrUrl !== undefined
+        ? String(overrideConfig.radarrUrl ?? '').trim().replace(/\/+$/, '')
+        : config.radarrUrl;
+    const cleanSonarrUrl =
+      overrideConfig.sonarrUrl !== undefined
+        ? String(overrideConfig.sonarrUrl ?? '').trim().replace(/\/+$/, '')
+        : config.sonarrUrl;
+    if (cleanRadarrUrl && !isValidHttpUrl(cleanRadarrUrl)) {
+      throw new Error("L'URL Radarr doit commencer par http:// ou https://");
+    }
+    if (cleanSonarrUrl && !isValidHttpUrl(cleanSonarrUrl)) {
+      throw new Error("L'URL Sonarr doit commencer par http:// ou https://");
+    }
+    const rawThreshold =
+      overrideConfig.taggingRatioThreshold !== undefined
+        ? parseFloat(overrideConfig.taggingRatioThreshold)
+        : config.taggingRatioThreshold;
+    const safeThreshold = Number.isFinite(rawThreshold) && rawThreshold >= 0 && rawThreshold <= 100
+      ? rawThreshold
+      : (config.taggingRatioThreshold ?? 1.0);
+    const rawBuffer =
+      overrideConfig.taggingBufferThresholdGb !== undefined
+        ? parseFloat(overrideConfig.taggingBufferThresholdGb)
+        : config.taggingBufferThresholdGb;
+    const safeBuffer = Number.isFinite(rawBuffer) && rawBuffer >= 0 && rawBuffer <= 1000000
+      ? rawBuffer
+      : (config.taggingBufferThresholdGb ?? 50);
+
     config = {
       ...config,
       taggingEnabled: overrideConfig.taggingEnabled !== undefined ? !!overrideConfig.taggingEnabled : true,
-      taggingTag: overrideConfig.taggingTag ? String(overrideConfig.taggingTag).trim() : config.taggingTag,
-      taggingRatioThreshold: overrideConfig.taggingRatioThreshold !== undefined
-        ? (typeof overrideConfig.taggingRatioThreshold === 'number'
-            ? overrideConfig.taggingRatioThreshold
-            : parseFloat(overrideConfig.taggingRatioThreshold) || 1.0)
-        : config.taggingRatioThreshold,
+      taggingTag: overrideConfig.taggingTag ? String(overrideConfig.taggingTag).trim().slice(0, 50) : config.taggingTag,
+      taggingRatioThreshold: safeThreshold,
       taggingExcludeFreeleech: overrideConfig.taggingExcludeFreeleech !== undefined
         ? !!overrideConfig.taggingExcludeFreeleech
         : config.taggingExcludeFreeleech,
       taggingStopOnBuffer: overrideConfig.taggingStopOnBuffer !== undefined
         ? !!overrideConfig.taggingStopOnBuffer
         : config.taggingStopOnBuffer,
-      taggingBufferThresholdGb: overrideConfig.taggingBufferThresholdGb !== undefined
-        ? (Number.isFinite(parseFloat(overrideConfig.taggingBufferThresholdGb)) && parseFloat(overrideConfig.taggingBufferThresholdGb) >= 0
-            ? parseFloat(overrideConfig.taggingBufferThresholdGb)
-            : 50)
-        : config.taggingBufferThresholdGb,
-      radarrUrl: overrideConfig.radarrUrl !== undefined ? String(overrideConfig.radarrUrl).trim().replace(/\/+$/, '') : config.radarrUrl,
-      radarrApiKey: overrideConfig.radarrApiKey !== undefined ? String(overrideConfig.radarrApiKey).trim() : config.radarrApiKey,
-      sonarrUrl: overrideConfig.sonarrUrl !== undefined ? String(overrideConfig.sonarrUrl).trim().replace(/\/+$/, '') : config.sonarrUrl,
-      sonarrApiKey: overrideConfig.sonarrApiKey !== undefined ? String(overrideConfig.sonarrApiKey).trim() : config.sonarrApiKey
+      taggingBufferThresholdGb: safeBuffer,
+      radarrUrl: cleanRadarrUrl,
+      radarrApiKey: overrideConfig.radarrApiKey !== undefined ? String(overrideConfig.radarrApiKey ?? '').trim() : config.radarrApiKey,
+      sonarrUrl: cleanSonarrUrl,
+      sonarrApiKey: overrideConfig.sonarrApiKey !== undefined ? String(overrideConfig.sonarrApiKey ?? '').trim() : config.sonarrApiKey
     };
     try {
       saveConfig(config);

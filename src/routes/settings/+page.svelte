@@ -411,6 +411,7 @@
   let captchaDisabled = $state(untrack(() => !!(data.security?.captchaDisabled)));
   let setupTotpSecret = $state('');
   let setupOtpauthUri = $state('');
+  let setupQrDataUrl = $state('');
   let confirmTotpCode = $state('');
   let disableTotpInput = $state('');
   let newBackupCodes = $state([]);
@@ -486,6 +487,7 @@
       if (!r.ok) throw new Error(r.error);
       setupTotpSecret = r.secret;
       setupOtpauthUri = r.otpauthUri;
+      setupQrDataUrl = r.qrDataUrl || '';
     } catch (e) {
       secMsg = { ok: false, text: e.message };
     } finally {
@@ -2418,11 +2420,13 @@
       {#if setupTotpSecret}
         <div class="pt-3 space-y-3" style="border-top: 1px solid var(--border);">
           <div class="flex flex-col sm:flex-row items-center gap-4">
-            <img
-              src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data={encodeURIComponent(setupOtpauthUri)}"
-              alt="QR Code 2FA"
-              class="w-36 h-36 rounded-lg bg-white p-2 shrink-0"
-            />
+            {#if setupQrDataUrl}
+              <img
+                src={setupQrDataUrl}
+                alt="QR Code 2FA"
+                class="w-36 h-36 rounded-lg bg-white p-2 shrink-0"
+              />
+            {/if}
             <div class="space-y-2 text-xs flex-1 min-w-0">
               <p style="color: var(--text-muted);">
                 1. Scannez ce QR Code dans votre application 2FA ou saisissez cette clé Base32 :

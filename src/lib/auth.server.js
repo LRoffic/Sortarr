@@ -35,8 +35,19 @@ export function setSessionCookie(cookies, token, requestOrUrl = null) {
 }
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-const loginAttempts = new Map(); // ip -> { count, lockedUntil }
+const loginAttempts = new Map(); // ip -> { count, lockedUntil, lastAttemptAt }
 const usedCaptchaIds = new Set();
+const usedPending2FAIds = new Set();
+const revokedSessionJtis = new Set();
+
+function trackBoundedSet(set, value, max = 5000) {
+  if (!value) return;
+  set.add(value);
+  if (set.size > max) {
+    const first = set.values().next().value;
+    set.delete(first);
+  }
+}
 
 function ensureDataDir() {
   if (!existsSync(DATA_DIR)) {
@@ -60,7 +71,7 @@ function loadStore() {
       captchaDisabled: false,
       users: []
     };
-    writeFileSync(path, JSON.stringify(initial, null, 2));
+    writeFileSync(path, JSON.stringify(initial, null, 2), { mode: 0o600 });
     return initial;
   }
   try {
@@ -84,7 +95,7 @@ function loadStore() {
 
 function saveStore(store) {
   ensureDataDir();
-  writeFileSync(getStorePath(), JSON.stringify(store, null, 2));
+  writeFileSync(getStorePath(), JSON.stringify(store, null, 2), { mode: 0o600 });
 }
 
 // ── Rate-limiting anti-bruteforce ───────────────────────────────
@@ -92,7 +103,8 @@ function pruneStaleLoginAttempts() {
   if (loginAttempts.size > 500) {
     const now = Date.now();
     for (const [k, v] of loginAttempts.entries()) {
-      if (!v.lockedUntil || now >= v.lockedUntil + 10 * 60 * 1000) {
+      const inactive = now - (v.lastAttemptAt || 0) > 30 * 60 * 1000;
+      if ((!v.lockedUntil || now >= v.lockedUntil) && inactive) {
         loginAttempts.delete(k);
       }
     }
@@ -103,25 +115,32 @@ export function checkRateLimit(ip) {
   const key = ip || 'unknown';
   const entry = loginAttempts.get(key);
   if (!entry) return;
-  if (entry.lockedUntil && Date.now() < entry.lockedUntil) {
-    const secs = Math.ceil((entry.lockedUntil - Date.now()) / 1000);
+  const now = Date.now();
+  if (entry.lockedUntil && now < entry.lockedUntil) {
+    const secs = Math.ceil((entry.lockedUntil - now) / 1000);
     throw new Error(`Trop de tentatives échouées. Réessayez dans ${secs}s.`);
   }
-  if (entry.lockedUntil && Date.now() >= entry.lockedUntil) {
-    loginAttempts.delete(key);
+  if (entry.lockedUntil && now >= entry.lockedUntil) {
+    // Libère le verrou expiré tout en conservant le compteur pour le palier de 10 tentatives
+    entry.lockedUntil = 0;
   }
 }
 
 export function recordFailedAttempt(ip) {
   pruneStaleLoginAttempts();
   const key = ip || 'unknown';
-  const entry = loginAttempts.get(key) || { count: 0, lockedUntil: 0 };
+  const now = Date.now();
+  const entry = loginAttempts.get(key) || { count: 0, lockedUntil: 0, lastAttemptAt: now };
+  if (now - (entry.lastAttemptAt || 0) > 30 * 60 * 1000) {
+    entry.count = 0;
+  }
   entry.count += 1;
+  entry.lastAttemptAt = now;
   // Verrouillage progressif : 15 min après 10 échecs, 2 min après 5 échecs
   if (entry.count >= 10) {
-    entry.lockedUntil = Date.now() + 15 * 60 * 1000;
+    entry.lockedUntil = now + 15 * 60 * 1000;
   } else if (entry.count >= 5) {
-    entry.lockedUntil = Date.now() + 2 * 60 * 1000;
+    entry.lockedUntil = now + 2 * 60 * 1000;
   }
   loginAttempts.set(key, entry);
 }
@@ -263,8 +282,8 @@ export function createUser(username, password) {
   if (cleanUser.length < 2) {
     throw new Error("L'identifiant doit contenir au moins 2 caractères");
   }
-  if (rawPass.length < 4) {
-    throw new Error('Le mot de passe doit contenir au moins 4 caractères');
+  if (rawPass.length < 8) {
+    throw new Error('Le mot de passe doit contenir au moins 8 caractères');
   }
   const store = loadStore();
   if (store.users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase())) {
@@ -310,8 +329,8 @@ export function changePassword(username, currentPassword, newPassword) {
   if (!verifyUser(cleanUser, currentPassword)) {
     throw new Error('Mot de passe actuel incorrect');
   }
-  if (rawNew.length < 4) {
-    throw new Error('Le nouveau mot de passe doit contenir au moins 4 caractères');
+  if (rawNew.length < 8) {
+    throw new Error('Le nouveau mot de passe doit contenir au moins 8 caractères');
   }
   const store = loadStore();
   const user = store.users.find((u) => u.username.toLowerCase() === cleanUser.toLowerCase());
@@ -339,6 +358,10 @@ export function startTotpSetup(username) {
   };
 }
 
+function hashBackupCode(code) {
+  return `sha256:${crypto.createHash('sha256').update(String(code || '').trim().toUpperCase()).digest('hex')}`;
+}
+
 export function confirmTotpSetup(username, code) {
   const store = loadStore();
   const user = store.users.find((u) => u.username.toLowerCase() === String(username || '').toLowerCase());
@@ -351,11 +374,13 @@ export function confirmTotpSetup(username, code) {
   user.totpSecret = user.pendingTotpSecret;
   user.pendingTotpSecret = '';
   user.totpEnabled = true;
-  // Génère 6 codes de secours
+  // Génère 6 codes de secours (48 bits d'entropie chacun) et stocke leurs condensats SHA-256
   const backupCodes = Array.from({ length: 6 }, () =>
-    `${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
+    `${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
   );
-  user.backupCodes = backupCodes;
+  user.backupCodes = backupCodes.map(hashBackupCode);
+  // Révoque les anciennes sessions émises avant l'activation 2FA
+  user.tokenVersion = (user.tokenVersion || 1) + 1;
   saveStore(store);
   return { backupCodes };
 }
@@ -385,7 +410,15 @@ export function verifyUserTotpOrBackup(username, inputCode) {
   const clean = String(inputCode || '').trim().toUpperCase();
   if (verifyTotpCode(user.totpSecret, clean)) return true;
   if (Array.isArray(user.backupCodes)) {
-    const idx = user.backupCodes.findIndex((c) => c.toUpperCase() === clean);
+    const cleanHash = hashBackupCode(clean);
+    const idx = user.backupCodes.findIndex((stored) => {
+      const s = String(stored || '');
+      const candidate = s.startsWith('sha256:') ? cleanHash : clean;
+      const target = s.startsWith('sha256:') ? s : s.toUpperCase();
+      const a = Buffer.from(candidate);
+      const b = Buffer.from(target);
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    });
     if (idx >= 0) {
       user.backupCodes.splice(idx, 1);
       saveStore(store);
@@ -429,6 +462,7 @@ export function createSessionToken(username) {
     t: 'session',
     u: username,
     v,
+    jti: crypto.randomBytes(12).toString('hex'),
     exp: Date.now() + 30 * 24 * 3600 * 1000
   });
 }
@@ -436,6 +470,7 @@ export function createSessionToken(username) {
 export function verifySessionToken(token) {
   const data = verifySignedPayload(token);
   if (!data || (data.t && data.t !== 'session') || !data.u) return null;
+  if (data.jti && revokedSessionJtis.has(data.jti)) return null;
   const store = loadStore();
   const exists = store.users.find((u) => u.username.toLowerCase() === String(data.u).toLowerCase());
   if (!exists) return null;
@@ -447,10 +482,18 @@ export function verifySessionToken(token) {
   return { username: exists.username, totpEnabled: !!exists.totpEnabled };
 }
 
+export function revokeSessionToken(token) {
+  const data = verifySignedPayload(token);
+  if (data?.jti) {
+    trackBoundedSet(revokedSessionJtis, data.jti);
+  }
+}
+
 export function createPending2FAToken(username) {
   return signPayload({
     t: '2fa_pending',
     u: username,
+    jti: crypto.randomBytes(12).toString('hex'),
     exp: Date.now() + 5 * 60 * 1000 // 5 min
   });
 }
@@ -458,11 +501,27 @@ export function createPending2FAToken(username) {
 export function verifyPending2FAToken(token) {
   const data = verifySignedPayload(token);
   if (!data || data.t !== '2fa_pending' || !data.u) return null;
+  if (data.jti && usedPending2FAIds.has(data.jti)) return null;
   return data.u;
+}
+
+export function consumePending2FAToken(token) {
+  const data = verifySignedPayload(token);
+  if (data?.t === '2fa_pending' && data.jti) {
+    trackBoundedSet(usedPending2FAIds, data.jti);
+  }
+}
+
+function hashCaptchaAnswer(secret, id, ans) {
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${id}:${String(ans || '').trim().toUpperCase()}`)
+    .digest('hex');
 }
 
 // ── reCAPTCHA (Google reCAPTCHA v2 + Captcha visuel intégré) ────
 export function generateBuiltinCaptcha() {
+  const store = loadStore();
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
   for (let i = 0; i < 5; i++) {
@@ -472,7 +531,8 @@ export function generateBuiltinCaptcha() {
   const token = signPayload({
     t: 'captcha',
     id,
-    ans: code.toUpperCase(),
+    // Stocke uniquement le HMAC de la réponse pour empêcher la lecture directe du code en Base64
+    ansHash: hashCaptchaAnswer(store.secret, id, code),
     exp: Date.now() + 5 * 60 * 1000
   });
 
@@ -540,14 +600,14 @@ export async function verifyCaptchaResponse({ recaptchaToken, captchaToken, capt
     throw new Error('Ce captcha a déjà été utilisé. Veuillez en générer un nouveau.');
   }
   const cleanAns = String(captchaAnswer || '').trim().toUpperCase();
-  if (!cleanAns || cleanAns !== payload.ans) {
-    usedCaptchaIds.add(payload.id);
+  const expectedHash = payload.ansHash || (payload.ans ? hashCaptchaAnswer(store.secret, payload.id, payload.ans) : '');
+  const actualHash = cleanAns && expectedHash ? hashCaptchaAnswer(store.secret, payload.id, cleanAns) : '';
+  const a = Buffer.from(actualHash);
+  const b = Buffer.from(expectedHash);
+  if (!cleanAns || !expectedHash || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    trackBoundedSet(usedCaptchaIds, payload.id, 2000);
     throw new Error('Code de sécurité (captcha) incorrect.');
   }
-  usedCaptchaIds.add(payload.id);
-  if (usedCaptchaIds.size > 2000) {
-    const first = usedCaptchaIds.values().next().value;
-    usedCaptchaIds.delete(first);
-  }
+  trackBoundedSet(usedCaptchaIds, payload.id, 2000);
   return true;
 }

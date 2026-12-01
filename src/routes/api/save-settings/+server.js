@@ -2,9 +2,14 @@ import { json } from '@sveltejs/kit';
 import { saveConfig } from '$lib/config.server.js';
 import { testConnection } from '$lib/prowlarr.server.js';
 import { restartScheduler } from '$lib/scheduler.server.js';
-import { settingsSchema, validateForm } from '$lib/validation.js';
+import { isValidHttpUrl, settingsSchema, validateForm } from '$lib/validation.js';
 
-export async function POST({ request }) {
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export async function POST({ request, locals }) {
+  if (!locals.user) {
+    return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
+  }
   let rawBody;
   try {
     rawBody = await request.json();
@@ -42,7 +47,7 @@ export async function POST({ request }) {
 
   if (!body.skipTest) {
     if (!prowlarrUrl) return json({ ok: false, error: "L'URL Prowlarr est requise" }, { status: 400 });
-    if (!/^https?:\/\//i.test(prowlarrUrl)) {
+    if (!isValidHttpUrl(prowlarrUrl)) {
       return json({ ok: false, error: "L'URL doit commencer par http:// ou https://" }, { status: 400 });
     }
     if (!prowlarrApiKey) return json({ ok: false, error: 'La clé API est requise' }, { status: 400 });
@@ -51,6 +56,7 @@ export async function POST({ request }) {
   try {
     const trackers = {};
     for (const [id, t] of Object.entries(body.trackers ?? {})) {
+      if (FORBIDDEN_KEYS.has(id) || !t || typeof t !== 'object') continue;
       let finalApiKey = String(t.apiKey ?? '').trim();
       const crazyUid = String(t.crazyUid ?? '').replace(/^uid=/i, '').trim();
       const crazyPass = String(t.crazyPass ?? '').replace(/^pass=/i, '').trim();

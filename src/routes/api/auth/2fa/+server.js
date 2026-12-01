@@ -1,11 +1,17 @@
 import { json } from '@sveltejs/kit';
+import QRCode from 'qrcode';
 import {
   startTotpSetup,
   confirmTotpSetup,
   disableTotp,
   saveRecaptchaSettings,
   getSecuritySettings,
-  changePassword
+  changePassword,
+  createSessionToken,
+  setSessionCookie,
+  checkRateLimit,
+  recordFailedAttempt,
+  clearFailedAttempts
 } from '$lib/auth.server.js';
 import {
   changePasswordSchema,
@@ -15,34 +21,57 @@ import {
   validateForm
 } from '$lib/validation.js';
 
-export async function POST({ request, locals }) {
+export async function POST({ request, locals, cookies, getClientAddress }) {
   if (!locals.user) {
     return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
   }
+  let ip = 'unknown';
+  try {
+    ip = getClientAddress();
+  } catch {}
+
   try {
     const body = await request.json();
     const { action } = body;
 
     if (action === 'change-password') {
+      checkRateLimit(ip);
       const validation = await validateForm(changePasswordSchema, body);
       if (!validation.valid) {
         return json({ ok: false, error: validation.firstError, errors: validation.errors }, { status: 400 });
       }
-      changePassword(locals.user.username, validation.data.currentPassword, validation.data.newPassword);
+      try {
+        changePassword(locals.user.username, validation.data.currentPassword, validation.data.newPassword);
+      } catch (err) {
+        recordFailedAttempt(ip);
+        throw err;
+      }
+      clearFailedAttempts(ip);
+      setSessionCookie(cookies, createSessionToken(locals.user.username), request);
       return json({ ok: true });
     }
 
     if (action === 'setup') {
       const { secret, otpauthUri } = startTotpSetup(locals.user.username);
-      return json({ ok: true, secret, otpauthUri });
+      const qrDataUrl = await QRCode.toDataURL(otpauthUri, { width: 170, margin: 1 });
+      return json({ ok: true, secret, otpauthUri, qrDataUrl });
     }
 
     if (action === 'confirm') {
+      checkRateLimit(ip);
       const validation = await validateForm(totpConfirmSchema, body);
       if (!validation.valid) {
         return json({ ok: false, error: validation.firstError, errors: validation.errors }, { status: 400 });
       }
-      const { backupCodes } = confirmTotpSetup(locals.user.username, validation.data.code);
+      let backupCodes;
+      try {
+        ({ backupCodes } = confirmTotpSetup(locals.user.username, validation.data.code));
+      } catch (err) {
+        recordFailedAttempt(ip);
+        throw err;
+      }
+      clearFailedAttempts(ip);
+      setSessionCookie(cookies, createSessionToken(locals.user.username), request);
       return json({
         ok: true,
         backupCodes,
@@ -51,11 +80,19 @@ export async function POST({ request, locals }) {
     }
 
     if (action === 'disable') {
+      checkRateLimit(ip);
       const validation = await validateForm(totpDisableSchema, body);
       if (!validation.valid) {
         return json({ ok: false, error: validation.firstError, errors: validation.errors }, { status: 400 });
       }
-      disableTotp(locals.user.username, validation.data.codeOrPassword);
+      try {
+        disableTotp(locals.user.username, validation.data.codeOrPassword);
+      } catch (err) {
+        recordFailedAttempt(ip);
+        throw err;
+      }
+      clearFailedAttempts(ip);
+      setSessionCookie(cookies, createSessionToken(locals.user.username), request);
       return json({
         ok: true,
         security: getSecuritySettings(locals.user.username)

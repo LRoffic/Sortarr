@@ -9,7 +9,10 @@ export async function GET({ url }) {
 }
 
 /** POST /api/update — Télécharge et installe la dernière release depuis GitHub */
-export async function POST() {
+export async function POST({ locals }) {
+  if (!locals.user) {
+    return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
+  }
   try {
     const result = await performUpdate();
     return json(result);

@@ -2,7 +2,10 @@ import { json } from '@sveltejs/kit';
 import { getConfig } from '$lib/config.server.js';
 import { getEnrichedIndexers, toPublic } from '$lib/indexers.server.js';
 
-export async function GET({ url }) {
+export async function GET({ url, locals }) {
+  if (!locals.user) {
+    return json({ error: 'Non authentifié' }, { status: 401 });
+  }
   const config = getConfig();
   if (!config.prowlarrApiKey) {
     return json({ error: 'No API key configured' }, { status: 400 });

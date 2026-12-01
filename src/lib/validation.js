@@ -6,6 +6,18 @@ if (typeof extendYupPassword === 'function') {
   extendYupPassword(yup);
 }
 
+export function isValidHttpUrl(v) {
+  if (typeof v !== 'string') return false;
+  const trimmed = v.trim();
+  if (!trimmed || /[\r\n\s]/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 // Configuration de la locale française pour Yup
 yup.setLocale({
   mixed: {
@@ -124,7 +136,9 @@ export const settingsSchema = yup.object({
       otherwise: (schema) =>
         schema
           .required("L'URL Prowlarr est requise")
-          .matches(/^https?:\/\//i, "L'URL Prowlarr doit commencer par http:// ou https://")
+          .test('is-valid-http-url', "L'URL Prowlarr doit être une URL http:// ou https:// valide", (v) =>
+            isValidHttpUrl(v)
+          )
     }),
   prowlarrApiKey: yup
     .string()
@@ -171,7 +185,7 @@ export const settingsSchema = yup.object({
     .nullable()
     .test('is-valid-url', "L'URL Radarr doit commencer par http:// ou https://", (v) => {
       if (!v) return true;
-      return /^https?:\/\//i.test(v);
+      return isValidHttpUrl(v);
     }),
   radarrApiKey: yup.string().trim().nullable().optional(),
   sonarrUrl: yup
@@ -180,10 +194,17 @@ export const settingsSchema = yup.object({
     .nullable()
     .test('is-valid-url', "L'URL Sonarr doit commencer par http:// ou https://", (v) => {
       if (!v) return true;
-      return /^https?:\/\//i.test(v);
+      return isValidHttpUrl(v);
     }),
   sonarrApiKey: yup.string().trim().nullable().optional(),
-  apiRatioUrl: yup.string().trim().nullable().optional(),
+  apiRatioUrl: yup
+    .string()
+    .trim()
+    .nullable()
+    .test('is-valid-url', "L'URL api-ratio doit commencer par http:// ou https://", (v) => {
+      if (!v) return true;
+      return isValidHttpUrl(v);
+    }),
   instanceId: yup.string().trim().nullable().optional(),
   instance_id: yup.string().trim().nullable().optional(),
   telemetryEnabled: yup.boolean().default(true),

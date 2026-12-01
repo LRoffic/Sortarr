@@ -9,10 +9,12 @@ import {
   clearFailedAttempts,
   createPending2FAToken,
   verifyPending2FAToken,
+  consumePending2FAToken,
   generateBuiltinCaptcha,
   setSessionCookie,
   createSessionToken,
   verifySessionToken,
+  revokeSessionToken,
   createUser,
   changePassword,
   SESSION_COOKIE
@@ -66,6 +68,16 @@ describe('auth & security', () => {
       clearFailedAttempts(testIp);
       expect(() => checkRateLimit(testIp)).not.toThrow();
     });
+
+    it('keeps failed attempt counter across lockouts up to 10 attempts', () => {
+      const escalationIp = '192.0.2.244';
+      clearFailedAttempts(escalationIp);
+      for (let i = 0; i < 10; i++) {
+        recordFailedAttempt(escalationIp);
+      }
+      expect(() => checkRateLimit(escalationIp)).toThrow(/Trop de tentatives/);
+      clearFailedAttempts(escalationIp);
+    });
   });
 
   describe('Session Cookies & Security', () => {
@@ -117,16 +129,39 @@ describe('auth & security', () => {
         }
       } catch {}
     });
+
+    it('invalidates a session token immediately upon logout revocation', () => {
+      const testUser = 'user_rev_' + Date.now();
+      createUser(testUser, 'StrongPass123!');
+      try {
+        const token = createSessionToken(testUser);
+        expect(verifySessionToken(token)).not.toBeNull();
+        revokeSessionToken(token);
+        expect(verifySessionToken(token)).toBeNull();
+      } finally {
+        try {
+          const p = './data/users.json';
+          if (fs.existsSync(p)) {
+            const d = JSON.parse(fs.readFileSync(p, 'utf-8'));
+            d.users = d.users.filter((u) => u.username !== testUser);
+            fs.writeFileSync(p, JSON.stringify(d, null, 2));
+          }
+        } catch {}
+      }
+    });
   });
 
   describe('Pending 2FA Tokens', () => {
-    it('creates and verifies pending 2fa tokens', () => {
+    it('creates, verifies, and consumes pending 2fa tokens as single-use', () => {
       const username = 'testuser_' + Date.now();
       const token = createPending2FAToken(username);
       expect(typeof token).toBe('string');
 
       const verifiedUser = verifyPending2FAToken(token);
       expect(verifiedUser).toBe(username);
+
+      consumePending2FAToken(token);
+      expect(verifyPending2FAToken(token)).toBeNull();
     });
 
     it('rejects tampered or invalid tokens', () => {
@@ -137,13 +172,18 @@ describe('auth & security', () => {
   });
 
   describe('Built-in Captcha', () => {
-    it('generates a valid challenge with SVG and token', () => {
+    it('generates a valid challenge without leaking plaintext answer in token', () => {
       const captcha = generateBuiltinCaptcha();
       expect(captcha).toHaveProperty('token');
       expect(captcha).toHaveProperty('svg');
       expect(typeof captcha.token).toBe('string');
       expect(captcha.svg).toContain('<svg');
       expect(captcha.svg).toContain('</svg>');
+
+      const payload = JSON.parse(Buffer.from(captcha.token.split('.')[0], 'base64url').toString('utf-8'));
+      expect(payload.ans).toBeUndefined();
+      expect(typeof payload.ansHash).toBe('string');
+      expect(payload.ansHash.length).toBe(64);
     });
   });
 });

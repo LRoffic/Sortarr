@@ -5,12 +5,23 @@
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
-import { exec, execSync } from 'child_process';
+import { execFile, execSync } from 'child_process';
 import { promisify } from 'util';
 import { getConfig, saveConfig } from './config.server.js';
 import { sendTelemetryPing } from './telemetry.server.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+function isAllowedGithubUrl(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'github.com' || host.endsWith('.github.com') || host.endsWith('.githubusercontent.com');
+  } catch {
+    return false;
+  }
+}
 
 export const GITHUB_REPO = 'LRoffic/Sortarr';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
@@ -101,8 +112,12 @@ export function compareVersions(a, b) {
 }
 
 /** Requête HTTPS JSON tolérante aux certificats système (Node v26 Windows) */
-function fetchGithubJson(urlStr) {
+function fetchGithubJson(urlStr, maxRedirects = 5) {
   return new Promise((resolve, reject) => {
+    if (!isAllowedGithubUrl(urlStr)) {
+      reject(new Error('URL GitHub non autorisée'));
+      return;
+    }
     const parsed = new URL(urlStr);
     const req = https.request(
       parsed,
@@ -119,10 +134,12 @@ function fetchGithubJson(urlStr) {
         if (
           res.statusCode &&
           [301, 302, 303, 307, 308].includes(res.statusCode) &&
-          res.headers.location
+          res.headers.location &&
+          maxRedirects > 0
         ) {
           res.resume();
-          resolve(fetchGithubJson(new URL(res.headers.location, parsed).toString()));
+          const nextUrl = new URL(res.headers.location, parsed).toString();
+          resolve(fetchGithubJson(nextUrl, maxRedirects - 1));
           return;
         }
         const chunks = [];
@@ -150,6 +167,10 @@ function fetchGithubJson(urlStr) {
 /** Télécharge un fichier binaire en suivant les redirections (ex: tarball GitHub) */
 function downloadFile(urlStr, destPath, maxRedirects = 5) {
   return new Promise((resolve, reject) => {
+    if (!isAllowedGithubUrl(urlStr)) {
+      reject(new Error('URL de téléchargement GitHub non autorisée'));
+      return;
+    }
     const parsed = new URL(urlStr);
     const req = https.request(
       parsed,
@@ -345,15 +366,17 @@ export async function performUpdate() {
   if (hasGit) {
     try {
       log('Récupération des tags depuis GitHub (git fetch --tags)...');
-      const { stdout: fetchOut, stderr: fetchErr } = await execAsync(
-        `git fetch origin --tags --force`,
+      const { stdout: fetchOut, stderr: fetchErr } = await execFileAsync(
+        'git',
+        ['fetch', 'origin', '--tags', '--force'],
         { cwd: rootDir, timeout: 60000 }
       );
       log('git fetch terminé', (fetchOut || fetchErr).trim());
 
       log(`Application de la release ${targetTag} (git reset --hard ${targetTag})...`);
-      const { stdout: coOut, stderr: coErr } = await execAsync(
-        `git reset --hard ${targetTag}`,
+      const { stdout: coOut, stderr: coErr } = await execFileAsync(
+        'git',
+        ['reset', '--hard', targetTag],
         { cwd: rootDir, timeout: 30000 }
       );
       log('Fichiers mis à jour via Git', (coOut || coErr).trim());
@@ -369,7 +392,7 @@ export async function performUpdate() {
       log(`Téléchargement de l'archive de release (${check.tarballUrl})...`);
       await downloadFile(check.tarballUrl, tmpTar);
       log('Extraction de l’archive (le dossier data/ est préservé)...');
-      await execAsync(`tar -xzf "${tmpTar}" --strip-components=1 --exclude="data"`, {
+      await execFileAsync('tar', ['-xzf', tmpTar, '--strip-components=1', '--exclude=data'], {
         cwd: rootDir,
         timeout: 60000
       });
@@ -394,18 +417,25 @@ export async function performUpdate() {
   // Installation des dépendances et build de production
   // Note: On force --include=dev et NODE_ENV=development pour s'assurer que les outils
   // de compilation (Vite, Tailwind, etc.) sont bien installés même si le serveur tourne en NODE_ENV=production.
+  const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   log('Installation des dépendances (npm install --include=dev)...');
-  const { stdout: npmOut } = await execAsync('npm install --include=dev --no-audit --no-fund', {
-    cwd: rootDir,
-    env: { ...process.env, NODE_ENV: 'development' },
-    timeout: 180000
-  });
+  const { stdout: npmOut } = await execFileAsync(
+    npmBin,
+    ['install', '--include=dev', '--no-audit', '--no-fund'],
+    {
+      cwd: rootDir,
+      env: { ...process.env, NODE_ENV: 'development' },
+      shell: process.platform === 'win32',
+      timeout: 180000
+    }
+  );
   log('Dépendances à jour', npmOut.trim().slice(-400));
 
   log('Compilation de la nouvelle version (npm run build)...');
-  const { stdout: buildOut } = await execAsync('npm run build', {
+  const { stdout: buildOut } = await execFileAsync(npmBin, ['run', 'build'], {
     cwd: rootDir,
     env: { ...process.env, NODE_ENV: 'production' },
+    shell: process.platform === 'win32',
     timeout: 180000
   });
   log('Build terminé avec succès', buildOut.trim().slice(-400));

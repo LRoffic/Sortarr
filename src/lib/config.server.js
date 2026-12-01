@@ -59,7 +59,7 @@ export function getConfig() {
   let cfg;
   if (!existsSync(CONFIG_FILE)) {
     cfg = { ...defaultConfig, instanceId: crypto.randomUUID() };
-    writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2));
+    writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), { mode: 0o600 });
     return cfg;
   }
   try {
@@ -72,7 +72,7 @@ export function getConfig() {
   if (!cfg.instanceId || typeof cfg.instanceId !== 'string') {
     cfg.instanceId = cfg.instance_id || crypto.randomUUID();
     try {
-      writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2));
+      writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), { mode: 0o600 });
     } catch {}
   }
 
@@ -81,5 +81,5 @@ export function getConfig() {
 
 export function saveConfig(config) {
   ensureDataDir();
-  writeFileSync(CONFIG_FILE, JSON.stringify({ ...getConfig(), ...config }, null, 2));
+  writeFileSync(CONFIG_FILE, JSON.stringify({ ...getConfig(), ...config }, null, 2), { mode: 0o600 });
 }

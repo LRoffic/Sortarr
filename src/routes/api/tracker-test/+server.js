@@ -3,9 +3,26 @@ import { getConfig } from '$lib/config.server.js';
 import { fetchIndexers } from '$lib/prowlarr.server.js';
 import { getTrackerStats } from '$lib/tracker.server.js';
 
+import { isValidHttpUrl } from '$lib/validation.js';
+
 /** Teste la config d'un tracker sans la sauvegarder. */
-export async function POST({ request }) {
-  const { indexerId, tracker, apiRatioUrl } = await request.json();
+export async function POST({ request, locals }) {
+  if (!locals.user) {
+    return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
+  }
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: 'Requête JSON invalide' }, { status: 400 });
+  }
+  const { indexerId, tracker, apiRatioUrl } = body || {};
+  if (tracker?.baseUrl && !isValidHttpUrl(String(tracker.baseUrl))) {
+    return json({ ok: false, error: "L'URL du tracker doit commencer par http:// ou https://" }, { status: 400 });
+  }
+  if (apiRatioUrl && !isValidHttpUrl(String(apiRatioUrl))) {
+    return json({ ok: false, error: "L'URL api-ratio doit commencer par http:// ou https://" }, { status: 400 });
+  }
   const config = getConfig();
   const startMs = Date.now();
   try {

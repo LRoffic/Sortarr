@@ -12,6 +12,16 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function markdownToHtml(md) {
   if (!md || typeof md !== 'string') return '';
 
@@ -34,11 +44,8 @@ export function markdownToHtml(md) {
     }
   }
 
-  function formatInline(text) {
-    let t = escapeHtml(text);
-
-    // Code inline `code`
-    t = t.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded text-[11px] font-mono" style="background: #1e293b; color: #a78bfa; border: 1px solid #334155;">$1</code>');
+  function formatEmphasis(escapedText) {
+    let t = escapedText;
 
     // Bold + Italic ***text***
     t = t.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong class="font-bold"><em>$1</em></strong>');
@@ -54,8 +61,39 @@ export function markdownToHtml(md) {
     // Strikethrough ~~text~~
     t = t.replace(/~~([^~]+)~~/g, '<del class="line-through opacity-70">$1</del>');
 
-    // Liens [texte](url)
-    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="underline hover:opacity-80" style="color: #a78bfa;">$1 ↗</a>');
+    return t;
+  }
+
+  function formatInline(text) {
+    const tokens = [];
+    const storeToken = (html) => {
+      const idx = tokens.length;
+      tokens.push(html);
+      return `\uE000T${idx}\uE001`;
+    };
+
+    // 1. Extraire le code inline AVANT tout formatage pour empêcher l'injection dans <code>
+    let raw = String(text ?? '').replace(/[\uE000\uE001]/g, '');
+    raw = raw.replace(/`([^`]+)`/g, (_, code) =>
+      storeToken(`<code class="px-1.5 py-0.5 rounded text-[11px] font-mono" style="background: #1e293b; color: #a78bfa; border: 1px solid #334155;">${escapeHtml(code)}</code>`)
+    );
+
+    // 2. Extraire les liens [texte](url) avec validation stricte http/https AVANT * et _
+    raw = raw.replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, (match, label, rawUrl) => {
+      const safeUrl = sanitizeHttpUrl(rawUrl);
+      if (!safeUrl) return match;
+      const safeHref = escapeHtml(safeUrl);
+      const safeLabel = formatEmphasis(escapeHtml(label));
+      return storeToken(
+        `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="underline hover:opacity-80" style="color: #a78bfa;">${safeLabel} ↗</a>`
+      );
+    });
+
+    // 3. Échapper le reste du texte puis appliquer emphase/barré
+    let t = formatEmphasis(escapeHtml(raw));
+
+    // 4. Réinjecter les jetons <code> et <a>
+    t = t.replace(/\uE000T(\d+)\uE001/g, (_, idx) => tokens[Number(idx)] ?? '');
 
     return t;
   }

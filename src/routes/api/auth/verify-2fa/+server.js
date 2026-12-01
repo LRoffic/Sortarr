@@ -4,6 +4,7 @@ import {
   recordFailedAttempt,
   clearFailedAttempts,
   verifyPending2FAToken,
+  consumePending2FAToken,
   verifyUserTotpOrBackup,
   createSessionToken,
   setSessionCookie
@@ -41,6 +42,7 @@ export async function POST({ request, cookies, getClientAddress }) {
     }
 
     clearFailedAttempts(ip);
+    consumePending2FAToken(pendingToken);
     const token = createSessionToken(username);
     setSessionCookie(cookies, token, request);
     return json({ ok: true, username });

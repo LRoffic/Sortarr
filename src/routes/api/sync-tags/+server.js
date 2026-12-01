@@ -1,7 +1,10 @@
 import { json } from '@sveltejs/kit';
 import { syncAllTags } from '$lib/arr.server.js';
 
-export async function POST({ request }) {
+export async function POST({ request, locals }) {
+  if (!locals.user) {
+    return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
+  }
   try {
     let bodyConfig = {};
     try {

@@ -3,7 +3,10 @@ import { getConfig } from '$lib/config.server.js';
 import { getEnrichedIndexers } from '$lib/indexers.server.js';
 import { getFormattedStatsHistory } from '$lib/history.server.js';
 
-export async function GET() {
+export async function GET({ locals }) {
+  if (!locals.user) {
+    return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
+  }
   try {
     const history = getFormattedStatsHistory();
     return json({ ok: true, ...history });
@@ -12,7 +15,10 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+export async function POST({ locals }) {
+  if (!locals.user) {
+    return json({ ok: false, error: 'Non authentifié' }, { status: 401 });
+  }
   try {
     const config = getConfig();
     let indexers = [];

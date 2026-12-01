@@ -3,7 +3,10 @@ import { getConfig } from '$lib/config.server.js';
 import { fetchIndexers, updateIndexerPriority } from '$lib/prowlarr.server.js';
 import { syncAllTags } from '$lib/arr.server.js';
 
-export async function POST({ request }) {
+export async function POST({ request, locals }) {
+  if (!locals.user) {
+    return json({ message: 'Non authentifié' }, { status: 401 });
+  }
   const config = getConfig();
   if (!config.prowlarrApiKey) {
     return json({ message: 'No API key configured' }, { status: 400 });
@@ -12,9 +15,25 @@ export async function POST({ request }) {
   let priorities;
   try {
     const body = await request.json();
-    priorities = body.priorities; // [{ id, priority }]
+    priorities = body?.priorities; // [{ id, priority }]
   } catch {
     return json({ message: 'Invalid request body' }, { status: 400 });
+  }
+
+  if (!Array.isArray(priorities)) {
+    return json({ message: 'Invalid priorities payload' }, { status: 400 });
+  }
+  for (const item of priorities) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      !Number.isInteger(Number(item.id)) ||
+      !Number.isInteger(Number(item.priority)) ||
+      Number(item.priority) < 1 ||
+      Number(item.priority) > 10000
+    ) {
+      return json({ message: 'Priorité ou identifiant d’indexeur invalide' }, { status: 400 });
+    }
   }
 
   try {

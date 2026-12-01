@@ -92,4 +92,22 @@ describe('markdownToHtml', () => {
     expect(html).toContain('<blockquote class="pl-3 py-1 my-1.5 border-l-2');
     expect(html).toContain('Ceci est une citation importante.');
   });
+
+  it('prevents XSS injection inside URLs and inline code', () => {
+    const mdUrlXss = '[lien](https://example.com/_foo_"onmouseover="x_)';
+    const htmlUrlXss = markdownToHtml(mdUrlXss);
+    expect(htmlUrlXss).toContain('href="https://example.com/_foo_');
+    expect(htmlUrlXss).not.toContain('onmouseover="x');
+    expect(htmlUrlXss).not.toContain('<em');
+
+    const mdJsScheme = '[xss](javascript:alert(1))';
+    const htmlJsScheme = markdownToHtml(mdJsScheme);
+    expect(htmlJsScheme).not.toContain('<a ');
+    expect(htmlJsScheme).not.toContain('href="javascript:');
+
+    const mdCode = 'Variable `__proto_test__` et `_snake_case_`';
+    const htmlCode = markdownToHtml(mdCode);
+    expect(htmlCode).toContain('>__proto_test__</code>');
+    expect(htmlCode).toContain('>_snake_case_</code>');
+  });
 });
