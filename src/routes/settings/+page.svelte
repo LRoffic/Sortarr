@@ -617,6 +617,16 @@
     return 'unit3d';
   }
 
+  function formatNostradamusCookie(val) {
+    const trimmed = String(val || '').trim();
+    if (!trimmed) return '';
+    if (trimmed.includes('_nostradamus_key=')) return trimmed;
+    if (/^_?nostradamus_key[-=]/i.test(trimmed)) {
+      return trimmed.replace(/^_?nostradamus_key[-=]/i, '_nostradamus_key=');
+    }
+    return `_nostradamus_key=${trimmed}`;
+  }
+
   let trackers = $state(
     untrack(() => {
       const t = {};
@@ -1919,7 +1929,16 @@
                          placeholder="URL du tracker (vide = défaut https://nostradamus.foo/user/profile/settings)"
                          class="px-2 py-1.5 rounded" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
                   <input type="text" bind:value={t.apiKey}
-                         placeholder="Cookie / Clé (valeur directe ou _nostradamus_key=...)"
+                         oninput={() => {
+                           const v = String(t.apiKey || '').trim();
+                           if (v && !v.includes('_nostradamus_key=') && !'_nostradamus_key='.startsWith(v)) {
+                             t.apiKey = formatNostradamusCookie(v);
+                           }
+                         }}
+                         onblur={() => {
+                           t.apiKey = formatNostradamusCookie(t.apiKey);
+                         }}
+                         placeholder="Cookie / Clé (ajout auto de _nostradamus_key=...)"
                          class="px-2 py-1.5 rounded font-mono" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
                 {:else if ['unit3d', 'draupnirr', 'astra', 'speedapp', 'teamflix', 'c411', 'v3x', 'custom'].includes(t.type)}
                   <input type="text" bind:value={t.baseUrl}

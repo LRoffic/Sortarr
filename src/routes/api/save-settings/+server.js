@@ -67,7 +67,9 @@ export async function POST({ request }) {
         }
       } else if (t.type === 'nostradamus') {
         if (finalApiKey && !finalApiKey.includes('_nostradamus_key=')) {
-          finalApiKey = `_nostradamus_key=${finalApiKey}`;
+          finalApiKey = /^_?nostradamus_key[-=]/i.test(finalApiKey)
+            ? finalApiKey.replace(/^_?nostradamus_key[-=]/i, '_nostradamus_key=')
+            : `_nostradamus_key=${finalApiKey}`;
         }
       }
 
