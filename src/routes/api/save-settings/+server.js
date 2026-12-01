@@ -74,7 +74,7 @@ export async function POST({ request }) {
       trackers[id] = {
         enabled: t.enabled === true,
         type: [
-          'manual', 'public', 'c411', 'custom', 'apiratio', 'tr4ker',
+          'manual', 'public', 'c411', 'custom', 'apiratio',
           'draupnirr', 'astra', 'crazyspirits', 'nostradamus', 'yggreborn', 'v3x',
           'speedapp', 'teamflix'
         ].includes(t.type)

@@ -605,7 +605,6 @@
   function guessTypeByName(name, privacy) {
     if (privacy === 'public') return 'public';
     const n = String(name || '').toLowerCase();
-    if (n.includes('tr4ker')) return 'tr4ker';
     if (n.includes('c411')) return 'c411';
     if (n.includes('draupnirr')) return 'draupnirr';
     if (n.includes('astra')) return 'astra';
@@ -643,6 +642,7 @@
           type: guessTypeByName(idx.name, idx.privacy),
           ...(idx.privacy === 'public' && !saved ? { enabled: true, type: 'public' } : {}),
           ...(saved ?? {}),
+          ...(saved?.type === 'tr4ker' ? { type: 'unit3d' } : {}),
           paliers: {
             ratio: saved?.paliers?.ratio ?? '',
             uploadGB: saved?.paliers?.uploadGB ?? '',
@@ -761,8 +761,7 @@
       }
       if (!r.ok) {
         trackers[idx.id].type =
-          n.includes('tr4ker') ? 'tr4ker'
-          : n.includes('c411') ? 'c411'
+          n.includes('c411') ? 'c411'
           : n.includes('draupnirr') ? 'draupnirr'
           : n.includes('astra') ? 'astra'
           : n.includes('crazy') ? 'crazyspirits'
@@ -1449,7 +1448,7 @@
           <span>📡</span> Service api-ratio (optionnel — <a href="https://github.com/kreezx/api-ratio" target="_blank" class="underline" style="color: #a78bfa;">kreezx/api-ratio</a>)
         </div>
         <div class="text-xs mt-0.5" style="color: var(--text-muted);">
-          Centralise C411, TR4KER, Gemini/G3MINI, Crazy Spirits, Nostradamus, La Cale, Memphis, The Old School, Generation Free, HD-Space, NEXUM, Redacted via <code>GET /ratios</code>. N'expose pas le freeleech (réglez-le par tracker ci-dessous).
+          Centralise C411, Gemini/G3MINI, Crazy Spirits, Nostradamus, La Cale, Memphis, The Old School, Generation Free, HD-Space, NEXUM, Redacted via <code>GET /ratios</code>. N'expose pas le freeleech (réglez-le par tracker ci-dessous).
         </div>
       </div>
 
@@ -1870,7 +1869,6 @@
                 <select bind:value={t.type} class="px-2 py-1.5 rounded" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;">
                   <option value="apiratio">Service api-ratio (/ratios)</option>
                   <option value="unit3d">API UNIT3D (/api/user)</option>
-                  <option value="tr4ker">API TR4KER directe (/api/me)</option>
                   <option value="draupnirr">API Draupnirr directe (/api/me)</option>
                   <option value="astra">API AstraTorrent directe (/api/user.php)</option>
                   <option value="speedapp">API SpeedApp directe (/api/me)</option>
@@ -1891,7 +1889,7 @@
                 </select>
                 {#if t.type === 'apiratio'}
                   <input type="text" bind:value={t.apiRatioKey}
-                         placeholder="Clé dans /ratios (vide = auto : tr4ker, c411, gemini, crazyspirits, nostradamus…)"
+                         placeholder="Clé dans /ratios (vide = auto : c411, gemini, crazyspirits, nostradamus…)"
                          class="px-2 py-1.5 rounded font-mono col-span-2"
                          style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
                 {:else if t.type === 'crazyspirits'}
@@ -1918,12 +1916,12 @@
                          class="px-2 py-1.5 rounded col-span-2 text-[11px]" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #94a3b8;" />
                 {:else if t.type === 'nostradamus'}
                   <input type="text" bind:value={t.baseUrl}
-                         placeholder="URL du tracker (vide = défaut https://nostradamus.ovh)"
+                         placeholder="URL du tracker (vide = défaut https://nostradamus.foo)"
                          class="px-2 py-1.5 rounded" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
                   <input type="text" bind:value={t.apiKey}
                          placeholder="Cookie / Clé (valeur directe ou _nostradamus_key=...)"
                          class="px-2 py-1.5 rounded font-mono" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
-                {:else if ['unit3d', 'tr4ker', 'draupnirr', 'astra', 'speedapp', 'teamflix', 'c411', 'v3x', 'custom'].includes(t.type)}
+                {:else if ['unit3d', 'draupnirr', 'astra', 'speedapp', 'teamflix', 'c411', 'v3x', 'custom'].includes(t.type)}
                   <input type="text" bind:value={t.baseUrl}
                          placeholder={
                            t.type === 'custom' ? 'URL complète de l\u2019endpoint profil (JSON)'

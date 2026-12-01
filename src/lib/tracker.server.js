@@ -440,45 +440,6 @@ export async function fetchC411Stats(baseUrl, apiKey) {
   });
 }
 
-/** TR4KER : GET https://tr4ker.net/api/me + /api/me/stats (X-Api-Key) */
-export async function fetchTr4kerStats(baseUrl, apiKey) {
-  const origin = (!baseUrl || baseUrl.includes('jackett'))
-    ? 'https://tr4ker.net'
-    : baseUrl.replace(/\/+$/, '').replace(/\/api(\/.*)?$/, '');
-  const [meRes, statsRes] = await Promise.allSettled([
-    fetchJson(`${origin}/api/me`, { 'X-Api-Key': apiKey }),
-    fetchJson(`${origin}/api/me/stats`, { 'X-Api-Key': apiKey })
-  ]);
-  if (meRes.status !== 'fulfilled') {
-    throw meRes.reason;
-  }
-  const d = meRes.value;
-  const st = statsRes.status === 'fulfilled' ? statsRes.value : null;
-  const up = toNumber(d?.uploaded);
-  const down = toNumber(d?.downloaded);
-  if (up === null && down === null) {
-    throw new Error(`Réponse inattendue (champs: ${Object.keys(d || {}).slice(0, 12).join(', ')})`);
-  }
-  const fl = d.freeleech_global === true || isFutureDate(d.personal_freeleech_until)
-    ? true
-    : typeof d.freeleech_global === 'boolean' ? false : null;
-  const seeding = toNumber(
-    st?.statistics?.torrents_seeding ??
-    d?.torrents_seeding ??
-    d?.seeding ??
-    d?.seeding_count
-  );
-  return buildStats({
-    uploaded: (up ?? 0) + (toNumber(d.bonus_upload) ?? 0),
-    downloaded: (down ?? 0) + (toNumber(d.bonus_download) ?? 0),
-    ratio: null,
-    points: toNumber(d.money),
-    pointsLabel: d.token_currency_name ? String(d.token_currency_name).toUpperCase() : 'CRÉDITS',
-    seeding,
-    freeleech: fl
-  });
-}
-
 /** Draupnirr : GET https://draupnirr.xyz/api/me (X-Api-Key: drp_...) */
 export async function fetchDraupnirrStats(baseUrl, apiKey) {
   const origin = (!baseUrl || baseUrl.includes('jackett'))
@@ -947,7 +908,10 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
       "Nostradamus utilise Phoenix LiveView + Anubis : renseignez l'URL du service api-ratio ou collez votre cookie '_nostradamus_key=SFMyNTY...' dans le champ Clé/Cookie"
     );
   }
-  const origin = 'https://nostradamus.foo';
+  const rawBaseUrl = String(cfg?.baseUrl || '').trim();
+  const origin = (!rawBaseUrl || rawBaseUrl.includes('jackett'))
+    ? 'https://nostradamus.foo'
+    : rawBaseUrl.replace(/\/+$/, '');
   if (!nostradamusAnubisCookies.length) {
     nostradamusAnubisCookies = await passAnubisChallenge(origin);
   }
@@ -982,8 +946,11 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
     throw new Error('Challenge anti-bot Anubis non validé sur Nostradamus (réessayez)');
   }
   if (res.url.includes('/sign-in') || html.includes('id="private-key-input"')) {
+    const hostLabel = (() => {
+      try { return new URL(origin).hostname; } catch { return 'nostradamus.foo'; }
+    })();
     throw new Error(
-      'Session Nostradamus non connectée : assurez-vous de copier le cookie _nostradamus_key APRÈS vous être connecté sur nostradamus.foo (le cookie est lié à votre IP)'
+      `Session Nostradamus non connectée : assurez-vous de copier le cookie _nostradamus_key APRÈS vous être connecté sur ${hostLabel} (le cookie est lié à votre IP)`
     );
   }
 
@@ -1019,8 +986,9 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
               }
             }
           };
+          const wsOrigin = origin.replace(/^http(s?):\/\//i, (_, s) => (s ? 'wss://' : 'ws://'));
           const ws = new WebSocket(
-            `wss://nostradamus.foo/live/websocket?_csrf_token=${encodeURIComponent(csrf)}&vsn=2.0.0`,
+            `${wsOrigin}/live/websocket?_csrf_token=${encodeURIComponent(csrf)}&vsn=2.0.0`,
             { headers: { 'User-Agent': DEFAULT_UA, Cookie: allCk, Origin: origin } }
           );
           const timer = setTimeout(() => {
@@ -1444,10 +1412,6 @@ export async function getTrackerStats(indexer, cfg, ctx = {}) {
         case 'c411':
           if (!apiKey) throw new Error('Clé API C411 manquante');
           s = await fetchC411Stats(baseUrl, apiKey);
-          break;
-        case 'tr4ker':
-          if (!apiKey) throw new Error('Clé API TR4KER manquante');
-          s = await fetchTr4kerStats(baseUrl, apiKey);
           break;
         case 'draupnirr':
           if (!apiKey) throw new Error('Clé API Draupnirr manquante');
