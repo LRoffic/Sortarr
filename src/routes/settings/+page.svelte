@@ -1916,7 +1916,7 @@
                          class="px-2 py-1.5 rounded col-span-2 text-[11px]" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #94a3b8;" />
                 {:else if t.type === 'nostradamus'}
                   <input type="text" bind:value={t.baseUrl}
-                         placeholder="URL du tracker (vide = défaut https://nostradamus.foo)"
+                         placeholder="URL du tracker (vide = défaut https://nostradamus.foo/user/profile/settings)"
                          class="px-2 py-1.5 rounded" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
                   <input type="text" bind:value={t.apiKey}
                          placeholder="Cookie / Clé (valeur directe ou _nostradamus_key=...)"

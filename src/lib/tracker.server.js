@@ -790,12 +790,12 @@ export async function fetchCrazySpiritsStats(indexer, cfg, apiKey, apiRatioUrl) 
 /**
  * Nostradamus : portage de scrappers/nostradamus.py (kreezx/api-ratio).
  * - Si api-ratio est configuré et qu'aucun cookie '_nostradamus_key' n'est fourni, utilise api-ratio.
- * - Sinon, résout le challenge Anubis PoW SHA-256 en Node.js et parse https://nostradamus.foo/settings
+ * - Sinon, résout le challenge Anubis PoW SHA-256 en Node.js et parse https://nostradamus.foo/user/profile/settings
  *   avec le cookie de session fourni.
  */
 let nostradamusAnubisCookies = [];
 
-async function passAnubisChallenge(origin, initialCookies = []) {
+async function passAnubisChallenge(origin, initialCookies = [], redirPath = '/user/profile/settings') {
   const res1 = await tracedFetch(`${origin}/sign-in`, {
     headers: { 'User-Agent': DEFAULT_UA, Cookie: initialCookies.join('; ') },
     signal: AbortSignal.timeout(15000)
@@ -816,7 +816,7 @@ async function passAnubisChallenge(origin, initialCookies = []) {
     nonce++;
   }
   const cookies1 = [...initialCookies, ...set1];
-  const passUrl = `${origin}/.within.website/x/cmd/anubis/api/pass-challenge?id=${encodeURIComponent(challenge.id)}&response=${hash}&nonce=${nonce}&redir=%2Fsettings&elapsedTime=15`;
+  const passUrl = `${origin}/.within.website/x/cmd/anubis/api/pass-challenge?id=${encodeURIComponent(challenge.id)}&response=${hash}&nonce=${nonce}&redir=${encodeURIComponent(redirPath)}&elapsedTime=15`;
   const res2 = await tracedFetch(passUrl, {
     headers: { 'User-Agent': DEFAULT_UA, Cookie: cookies1.join('; ') },
     redirect: 'manual',
@@ -909,11 +909,23 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
     );
   }
   const rawBaseUrl = String(cfg?.baseUrl || '').trim();
-  const origin = (!rawBaseUrl || rawBaseUrl.includes('jackett'))
-    ? 'https://nostradamus.foo'
+  const targetUrlStr = (!rawBaseUrl || rawBaseUrl.includes('jackett'))
+    ? 'https://nostradamus.foo/user/profile/settings'
     : rawBaseUrl.replace(/\/+$/, '');
+  const parsedTarget = (() => {
+    try {
+      const u = new URL(targetUrlStr);
+      return {
+        origin: u.origin,
+        settingsPath: u.pathname && u.pathname !== '/' ? u.pathname : '/user/profile/settings'
+      };
+    } catch {
+      return { origin: 'https://nostradamus.foo', settingsPath: '/user/profile/settings' };
+    }
+  })();
+  const { origin, settingsPath } = parsedTarget;
   if (!nostradamusAnubisCookies.length) {
-    nostradamusAnubisCookies = await passAnubisChallenge(origin);
+    nostradamusAnubisCookies = await passAnubisChallenge(origin, [], settingsPath);
   }
 
   const fetchPage = async (path) => {
@@ -928,7 +940,7 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
     });
     let html = await res.text();
     if (html.includes('anubis_challenge')) {
-      nostradamusAnubisCookies = await passAnubisChallenge(origin);
+      nostradamusAnubisCookies = await passAnubisChallenge(origin, [], path);
       res = await tracedFetch(`${origin}${path}`, {
         headers: {
           ...reqHeaders,
@@ -941,7 +953,7 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
     return { res, html };
   };
 
-  let { res, html } = await fetchPage('/settings');
+  let { res, html } = await fetchPage(settingsPath);
   if (html.includes('anubis_challenge')) {
     throw new Error('Challenge anti-bot Anubis non validé sur Nostradamus (réessayez)');
   }
@@ -1003,7 +1015,7 @@ export async function fetchNostradamusStats(indexer, cfg, apiKey, apiRatioUrl) {
                 `lv:${phxId}`,
                 'phx_join',
                 {
-                  url: `${origin}/settings`,
+                  url: `${origin}${settingsPath}`,
                   params: { _csrf_token: csrf, _mounts: 0 },
                   session: phxSession,
                   static: phxStatic
