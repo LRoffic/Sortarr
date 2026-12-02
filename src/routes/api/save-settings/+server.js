@@ -84,7 +84,7 @@ export async function POST({ request, locals }) {
         type: [
           'manual', 'public', 'c411', 'custom', 'apiratio',
           'draupnirr', 'astra', 'crazyspirits', 'nostradamus', 'yggreborn', 'v3x',
-          'speedapp', 'teamflix'
+          'speedapp', 'teamflix', 'zxxclub'
         ].includes(t.type)
           ? t.type
           : 'unit3d',

@@ -616,6 +616,7 @@
     if (n.includes('v3x')) return 'v3x';
     if (n.includes('speedapp')) return 'speedapp';
     if (n.includes('teamflix')) return 'teamflix';
+    if (n.includes('zxxclub') || n.includes('zxx')) return 'zxxclub';
     return 'unit3d';
   }
 
@@ -782,6 +783,7 @@
           : n.includes('v3x') ? 'v3x'
           : n.includes('speedapp') ? 'speedapp'
           : n.includes('teamflix') ? 'teamflix'
+          : (n.includes('zxxclub') || n.includes('zxx')) ? 'zxxclub'
           : 'unit3d';
         r = await testTracker(idx.id);
       }
@@ -1887,6 +1889,7 @@
                   <option value="teamflix">API TeamFlix directe (/api/user)</option>
                   <option value="c411">API C411 directe (/api/user/profile)</option>
                   <option value="v3x">API V3X directe (api.v3x.club/api/me)</option>
+                  <option value="zxxclub">API ZXXCLUB directe (/api/v1/me)</option>
                   <option value="crazyspirits">Crazy Spirits (cookie uid/pass ou api-ratio)</option>
                   <option value="nostradamus">Nostradamus (cookie session ou api-ratio)</option>
                   <option value="yggreborn">YggReborn (cookie /account ou exporter /metrics)</option>
@@ -1942,17 +1945,19 @@
                          }}
                          placeholder="Cookie / Clé (ajout auto de _nostradamus_key=...)"
                          class="px-2 py-1.5 rounded font-mono" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
-                {:else if ['unit3d', 'draupnirr', 'astra', 'speedapp', 'teamflix', 'c411', 'v3x', 'custom'].includes(t.type)}
+                {:else if ['unit3d', 'draupnirr', 'astra', 'speedapp', 'teamflix', 'c411', 'v3x', 'zxxclub', 'custom'].includes(t.type)}
                   <input type="text" bind:value={t.baseUrl}
                          placeholder={
                            t.type === 'custom' ? 'URL complète de l\u2019endpoint profil (JSON)'
                            : t.type === 'v3x' ? 'Optionnel (défaut : https://api.v3x.club/api/me)'
+                           : t.type === 'zxxclub' ? 'Optionnel (défaut : https://zxxclub.com)'
                            : 'URL du tracker (vide = défaut / celle de Prowlarr)'
                          }
                          class="px-2 py-1.5 rounded" style="background: var(--bg-secondary); border: 1px solid var(--border); color: #e2e8f0;" />
                   <input type="text" bind:value={t.apiKey}
                          placeholder={
                            t.type === 'v3x' ? 'Clé API V3X (« Mon profil » ou Torznab)'
+                           : t.type === 'zxxclub' ? 'Clé API Lecture & téléchargement (Bearer)'
                            : t.type === 'speedapp' ? 'Token API (speedapp.io/profile/api-tokens) ou email:motdepasse'
                            : t.type === 'teamflix' ? 'Clé API TeamFlix (My Settings → API Key)'
                            : 'Clé API (vide = celle de Prowlarr)'

@@ -455,6 +455,31 @@ export async function fetchC411Stats(baseUrl, apiKey) {
   });
 }
 
+/** ZXXCLUB : GET https://zxxclub.com/api/v1/me (Authorization: Bearer <token>) */
+export async function fetchZxxclubStats(baseUrl, apiKey) {
+  const origin = (!baseUrl || baseUrl.includes('jackett'))
+    ? 'https://zxxclub.com'
+    : baseUrl.replace(/\/+$/, '').replace(/\/api(\/v1(\/me)?)?$/, '');
+  const cleanKey = String(apiKey || '').trim().replace(/^Bearer\s+/i, '');
+  const d = await fetchJson(`${origin}/api/v1/me`, {
+    Authorization: `Bearer ${cleanKey}`
+  });
+  const uploaded = toNumber(d?.uploaded_bytes);
+  const downloaded = toNumber(d?.downloaded_bytes);
+  if (uploaded === null && downloaded === null) {
+    throw new Error(`Réponse inattendue (champs: ${Object.keys(d || {}).slice(0, 12).join(', ')})`);
+  }
+  const ratio = d?.ratio !== null && d?.ratio !== undefined && d?.ratio !== ''
+    ? toNumber(d.ratio)
+    : null;
+  return buildStats({
+    uploaded: uploaded ?? 0,
+    downloaded: downloaded ?? 0,
+    ratio,
+    freeleech: null
+  });
+}
+
 /** Draupnirr : GET https://draupnirr.xyz/api/me (X-Api-Key: drp_...) */
 export async function fetchDraupnirrStats(baseUrl, apiKey) {
   const origin = (!baseUrl || baseUrl.includes('jackett'))
@@ -1467,6 +1492,10 @@ export async function getTrackerStats(indexer, cfg, ctx = {}) {
           break;
         case 'v3x':
           s = await fetchV3xStats(baseUrl, apiKey);
+          break;
+        case 'zxxclub':
+          if (!apiKey) throw new Error('Clé API ZXXCLUB manquante');
+          s = await fetchZxxclubStats(baseUrl, apiKey);
           break;
         case 'custom':
           if (!apiKey) throw new Error('Clé API manquante');

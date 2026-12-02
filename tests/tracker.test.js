@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest';
-import { parseSize, manualStats, resolveTrackerConn } from '../src/lib/tracker.server.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { parseSize, manualStats, resolveTrackerConn, fetchZxxclubStats } from '../src/lib/tracker.server.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('tracker.server helpers', () => {
   describe('parseSize', () => {
@@ -83,6 +87,54 @@ describe('tracker.server helpers', () => {
       const res = resolveTrackerConn(indexer, cfg);
       expect(res.baseUrl).toBe('https://tracker.fromfield/');
       expect(res.apiKey).toBe('field_key_abc');
+    });
+  });
+
+  describe('fetchZxxclubStats', () => {
+    it('calls /api/v1/me with Authorization Bearer header and parses string volumes', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          uploaded_bytes: '10737418240',
+          downloaded_bytes: '4294967296',
+          ratio: '2.50',
+          ratio_display: '2,50'
+        })
+      });
+
+      const stats = await fetchZxxclubStats('', 'Bearer zxx_secret_token');
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://zxxclub.com/api/v1/me',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer zxx_secret_token'
+          })
+        })
+      );
+      expect(stats.uploaded).toBe(10737418240);
+      expect(stats.downloaded).toBe(4294967296);
+      expect(stats.ratio).toBe(2.5);
+      expect(stats.infinite).toBe(false);
+    });
+
+    it('handles null ratio and 0 downloaded_bytes as infinite', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          uploaded_bytes: '5368709120',
+          downloaded_bytes: '0',
+          ratio: null,
+          ratio_display: '∞'
+        })
+      });
+
+      const stats = await fetchZxxclubStats('https://zxxclub.com/api/v1/me', 'raw_token_abc');
+      expect(stats.uploaded).toBe(5368709120);
+      expect(stats.downloaded).toBe(0);
+      expect(stats.ratio).toBeNull();
+      expect(stats.infinite).toBe(true);
     });
   });
 });
